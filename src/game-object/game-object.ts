@@ -1,4 +1,5 @@
-import { Assets, Container, Sprite } from "pixi.js";
+import { Assets, Container, Point, Sprite } from "pixi.js";
+import { GameObjectLayoutDef } from "../scenes/scenes";
 
 type ObjectConfig = {
   textureUrl: string;
@@ -9,7 +10,7 @@ export type GameObjectLayout = {
   positions: {
     relative: {
       //if undefined, distanceVector relates to parent local coordinate
-      objectRef?: AvailableGameObjects | "stage";
+      objectRef?: AvailableGameObjects | "container";
       distanceVector: [number, number];
     };
     global?: [number, number];
@@ -37,16 +38,82 @@ export type AvailableGameObjects = keyof typeof GAMEOBJECTS;
 
 export class GameObjectOrchestrator {
   constructor(readonly container: Container) {}
-  async createObjects(
-    objs: Partial<Record<AvailableGameObjects, GameObjectLayout>>,
+  async populateContainer(
+    objs: GameObjectLayoutDef,
+    parent: Container = this.container,
+    scopeRefs: Partial<Record<AvailableGameObjects, Container>> = {},
   ) {
-    for (const alias of Object.keys(objs) as Array<AvailableGameObjects>) {
-      let obj = GAMEOBJECTS[alias];
-      let asset = await Assets.load(obj.textureUrl);
-      let sprite = new Sprite(asset);
-      if (objs[alias]) {
+
+    console.log('Starting to populate container')
+    const createdRefs: Partial<Record<AvailableGameObjects, Container>> = {};
+
+    for (const key of Object.keys(objs) as AvailableGameObjects[]) {
+      const objLayout = objs[key];
+      if (!objLayout) continue;
+      const asset = await Assets.load(GAMEOBJECTS[key].textureUrl);
+      const sprite = new Sprite(asset);
+      const node = new Container();
+
+      node.addChild(sprite);
+      parent.addChild(node);
+      createdRefs[key] = node;
+    }
+
+    const refs = { ...scopeRefs, ...createdRefs };
+
+    for (const key of Object.keys(objs) as AvailableGameObjects[]) {
+      const objLayout = objs[key];
+      const node = createdRefs[key];
+      if (!objLayout || !node) continue;
+
+      this.applyPosition(node, objLayout, parent, refs);
+      this.applyTextureModifiers(node, objLayout);
+
+      if (objLayout.childs) {
+        await this.populateContainer(objLayout.childs, node, refs);
       }
-      this.container.addChild(sprite);
+    }
+  }
+
+  private applyPosition(
+    node: Container,
+    layout: GameObjectLayout,
+    parent: Container,
+    refs: Partial<Record<AvailableGameObjects, Container>>,
+  ) {
+    const { relative, global } = layout.positions;
+
+    if (global) {
+      const [x, y] = global;
+      const local = parent.toLocal(new Point(x, y), this.container);
+      node.position.set(local.x, local.y);
+      return;
+    }
+
+    const [dx, dy] = relative.distanceVector;
+    const { objectRef } = relative;
+
+    if (!objectRef || objectRef === "container") {
+      node.position.set(dx, dy);
+      return;
+    }
+
+    const anchor = refs[objectRef];
+    if (!anchor) {
+      node.position.set(dx, dy);
+      return;
+    }
+
+    node.position.set(anchor.position.x + dx, anchor.position.y + dy);
+  }
+
+  private applyTextureModifiers(node: Container, layout: GameObjectLayout) {
+    const scale = layout.textureModifiers?.scale;
+    if (scale == null) return;
+
+    const sprite = node.getChildAt(0);
+    if (sprite instanceof Sprite) {
+      sprite.scale.set(scale);
     }
   }
 }

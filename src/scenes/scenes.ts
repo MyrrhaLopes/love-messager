@@ -1,4 +1,4 @@
-import { Application } from "pixi.js";
+import { Application, Container } from "pixi.js";
 import {
   AvailableGameObjects,
   GameObjectLayout,
@@ -44,13 +44,10 @@ export class SceneOrchestrator {
   }
 
   initiateObjects() {
-    const GO = new GameObjectOrchestrator()
+    const GO = new GameObjectOrchestrator();
     const {
       layout: { objects: gameObjects },
     } = this.curScene;
-    for (let gameObj of gameObjects) {
-      GO.
-    }
   }
   public async changeScene(incomingScene: AvailableScenes) {
     //TODO: improve logic for change to self to avoid start later
@@ -61,15 +58,18 @@ export class SceneOrchestrator {
     console.log("Starting to changeScene");
     this.prevScene = this.curScene.alias;
     this.curScene = incomingScene;
+    const container = new Container()
     const {
       layout: { objects: gameObjects },
     } = this.curScene;
-    const GO = new GameObjectOrchestrator();
+    const GO = new GameObjectOrchestrator(container);
+    GO.populateContainer(gameObjects,container)
+    this.app.stage.addChild(container)
   }
 }
-
+export type GameObjectLayoutDef = Partial<Record<AvailableGameObjects, GameObjectLayout>>
 type SceneLayout = {
-  objects: Partial<Record<AvailableGameObjects, GameObjectLayout>>;
+  objects: GameObjectLayoutDef,
   background?: string | BackgroudConfig;
 };
 type BackgroudConfig = {
@@ -80,20 +80,24 @@ const APPSCENESREG = {
   mailboxFront: {
     objects: {
       mailbox: {
+        childs: {
+          mailboxLetter: {
+            positions: {
+              relative: {
+                distanceVector: [100, 20],
+              },
+            },
+          },
+        },
         positions: {
           relative: {
-            objectRef: "stage",
+            objectRef: "container",
             distanceVector: [0, 0],
           },
         },
-      },
-      mailboxLetter: {
-        positions: {
-          relative: {
-            objectRef: "mailbox",
-            distanceVector: [0, 20],
-          },
-        },
+        textureModifiers:{
+          scale: 0.5
+        }
       },
     },
   },
