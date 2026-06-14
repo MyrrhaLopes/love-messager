@@ -21,7 +21,7 @@ async function preLoad() {
   await Assets.load(assets);
 }
 async function setUpScene(app: Application) {
-  const SceneOrchestratorO = new SceneOrchestrator(app, "mailboxFront");
+  SceneOrchestrator.getInstance(app, "mailboxFront");
 }
 
   export const app = new Application();
