@@ -24,8 +24,8 @@ async function setUpScene(app: Application) {
   const SceneOrchestratorO = new SceneOrchestrator(app, "mailboxFront");
 }
 
+  export const app = new Application();
 async function setUp() {
-  const app = new Application();
   await app.init({ background: "#85a9e0", resizeTo: window });
   setUpScene(app);
   document.body.appendChild(app.canvas);

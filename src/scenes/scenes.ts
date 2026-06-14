@@ -101,6 +101,13 @@ const APPSCENESREG = {
       },
     },
   },
+  mailboxInside:{
+    objects:{
+      mailboxLetterFront:{
+
+      }
+    }
+  }
 } satisfies AppScenes;
 
 type AvailableScenes = keyof typeof APPSCENESREG;
