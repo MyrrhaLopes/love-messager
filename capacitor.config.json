@@ -1,0 +1,10 @@
+{
+  "appId": "com.lovemessager.app",
+  "appName": "love-messager",
+  "webDir": "dist",
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false
+    }
+  }
+}
