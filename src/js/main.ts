@@ -2,6 +2,7 @@
 
 import { Application, Assets, Sprite } from "pixi.js";
 import { SceneOrchestrator } from "../scenes/scenes";
+import GameEngine from "../game-engine/game-engine";
 
 async function preLoad() {
   const assets = [
@@ -20,18 +21,8 @@ async function preLoad() {
   ];
   await Assets.load(assets);
 }
-async function setUpScene(app: Application) {
-  SceneOrchestrator.getInstance(app, "mailboxFront");
-}
-
-  export const app = new Application();
-async function setUp() {
-  await app.init({ background: "#85a9e0", resizeTo: window });
-  setUpScene(app);
-  document.body.appendChild(app.canvas);
-}
 
 (async () => {
-  preLoad();
-  setUp();
+  await preLoad();
+  GameEngine.start()
 })();

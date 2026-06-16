@@ -2,48 +2,90 @@ import { Assets, Container, Point, Sprite } from "pixi.js";
 import { GameObjectLayoutDef, SceneOrchestrator } from "../scenes/scenes";
 import { app } from "../js/main";
 
+type GameObjectEvent = 'pointerdown';
+type DeviceType = 'mobile' | 'tablet' | 'desktop';
+type HorizontalAlign = 'left' | 'center' | 'right';
+type VerticalAlign = 'top' | 'center' | 'bottom';
+
+/** Returns the current device category based on viewport width. */
+function getDeviceType(): DeviceType {
+  const width = window.innerWidth;
+  if (width < 768) return 'mobile';
+  if (width < 1024) return 'tablet';
+  return 'desktop';
+}
+/**
+ * The gameObject alias and necessary properties
+ * */
+export type GameObject = Record<string, ObjectConfig>;
 type ObjectConfig = {
   textureUrl: string;
-  onclick: (event: any) => void;
+  eventListeners?: Record<GameObjectEvent,(event:any,payload:any)=>void>
 };
+/**
+ * The layout/state of a game object within a scene.
+ */
 export type GameObjectLayout = {
   childs?: Partial<Record<AvailableGameObjects, GameObjectLayout>>;
   positions: {
     relative: {
-      //if undefined, distanceVector relates to parent local coordinate
-      objectRef?: AvailableGameObjects | "container";
-      distanceVector: [number, number];
+      /**
+       * Reference for positioning.
+       * - Omit → relative to the immediate parent container bounds.
+       * - `"container"` → relative to the screen (window) bounds.
+       * - An object key → relative to that sibling/ancestor node's bounds.
+       */
+      objectRef?: AvailableGameObjects | 'container';
+      /** Pixel offset applied after alignment. Defaults to [0, 0]. */
+      distanceVector?: [number, number];
+      /** Semantic alignment within the reference bounds. */
+      align?: {
+        horizontal?: HorizontalAlign;
+        vertical?: VerticalAlign;
+      };
     };
     global?: [number, number];
   };
   textureModifiers?: {
-    scale: number;
+    /**
+     * A flat scale number, or per-device overrides.
+     * Breakpoints: mobile < 768px, tablet < 1024px, desktop ≥ 1024px.
+     */
+    scale: number | Partial<Record<DeviceType, number>>;
   };
 };
-export type GameObject = Record<string, ObjectConfig>;
+
+/**
+ * The available Game Objects, with their default texture images and event listeners
+ **/
 
 const GAMEOBJECTS = {
   mailbox: {
     textureUrl:
       "https://png.pngtree.com/png-clipart/20250521/original/pngtree-classic-red-mailbox-illustration-for-communication-design-png-image_21051835.png",
-    onclick: async () => {
+   eventListeners:{
+      "pointerdown": async () => {
       console.log("mailbox clicked");
     },
+   }
   },
   mailboxLetter: {
     textureUrl:
       "https://png.pngtree.com/png-vector/20250429/ourmid/pngtree-love-letter-in-pink-closed-envelope-with-red-heart-symbol-png-image_16009991.png",
-    onclick(event) {
-      const CO = new SceneOrchestrator(app, "mailboxInside").changeScene(
-        "mailboxInside",
-      );
-    },
+    
+    eventListeners:{
+      pointerdown(e,p){
+        SceneOrchestrator.getInstance().changeScene('mailboxInside');
+      }
+    }
   },
   mailboxLetterFront: {
     textureUrl:
       "https://marketplace.canva.com/Gs7NM/MAG8WIGs7NM/1/tl/canva-illustration-of-an-open-envelope-with-letter-MAG8WIGs7NM.png",
-    onclick(event) {
-      console.log("teste");
+    eventListeners: {
+      pointerdown(event) {
+        console.log("teste");
+      },
     },
   },
 } satisfies GameObject;
@@ -51,7 +93,25 @@ const GAMEOBJECTS = {
 export type AvailableGameObjects = keyof typeof GAMEOBJECTS;
 
 export class GameObjectOrchestrator {
-  constructor(readonly container: Container) {}
+  private static _instance: GameObjectOrchestrator | null = null;
+
+  /**
+   * Returns the singleton instance, creating it on the first call.
+   * A `container` must be supplied on the first call.
+   */
+  static getInstance(container?: Container): GameObjectOrchestrator {
+    if (!GameObjectOrchestrator._instance) {
+      if (!container) {
+        throw new Error(
+          'GameObjectOrchestrator: a container is required on the first call to getInstance()'
+        );
+      }
+      GameObjectOrchestrator._instance = new GameObjectOrchestrator(container);
+    }
+    return GameObjectOrchestrator._instance;
+  }
+
+  private constructor(readonly container: Container) {}
   async populateContainer(
     objs: GameObjectLayoutDef,
     parent: Container = this.container,
@@ -90,9 +150,13 @@ export class GameObjectOrchestrator {
       //node and layout are garanted to exist, only checking to satisfy compiler
       if (!layout || !node) continue;
 
-      let callback = GAMEOBJECTS[key].onclick;
-      node.eventMode = 'static'
-      node.on('pointerdown',callback)
+      node.eventMode = 'static';
+      const listeners = (GAMEOBJECTS[key] as ObjectConfig).eventListeners;
+      if (listeners) {
+        for (const [event, callback] of Object.entries(listeners)) {
+          node.on(event as GameObjectEvent, callback);
+        }
+      }
       this.applyPosition(node, layout, parent, refs);
       this.applyTextureModifiers(node, layout);
 
@@ -127,27 +191,72 @@ export class GameObjectOrchestrator {
       return;
     }
 
-    const [dx, dy] = relative.distanceVector;
-    const { objectRef } = relative;
+    const { distanceVector = [0, 0], objectRef, align } = relative;
+    const [dx, dy] = distanceVector;
 
-    if (!objectRef || objectRef === "container") {
-      node.position.set(dx, dy);
-      return;
+    // Resolve the reference box (origin + dimensions) to align against.
+    let refX: number, refY: number, refW: number, refH: number;
+
+    if (objectRef === 'container') {
+      // Screen-relative: use the full viewport.
+      refX = 0; refY = 0;
+      refW = window.innerWidth;
+      refH = window.innerHeight;
+    } else if (!objectRef) {
+      // Parent-relative: use the parent container's bounds.
+      refX = 0; refY = 0;
+      refW = parent.width  || window.innerWidth;
+      refH = parent.height || window.innerHeight;
+    } else {
+      // Anchor-relative: use a sibling/ancestor node's position + bounds.
+      const anchor = refs[objectRef];
+      if (!anchor) {
+        node.position.set(dx, dy);
+        return;
+      }
+      refX = anchor.position.x;
+      refY = anchor.position.y;
+      refW = anchor.width;
+      refH = anchor.height;
     }
 
-    const anchor = refs[objectRef];
-    if (!anchor) {
-      node.position.set(dx, dy);
-      return;
+    let x = refX;
+    let y = refY;
+
+    // Apply semantic horizontal alignment within the reference bounds.
+    if (align?.horizontal) {
+      switch (align.horizontal) {
+        case 'center': x += (refW - node.width)  / 2; break;
+        case 'right':  x +=  refW - node.width;       break;
+        case 'left': /* x = refX — already set */      break;
+      }
     }
 
-    // Relative positions are resolved against the anchor node inside the same level.
-    node.position.set(anchor.position.x + dx, anchor.position.y + dy);
+    // Apply semantic vertical alignment within the reference bounds.
+    if (align?.vertical) {
+      switch (align.vertical) {
+        case 'center': y += (refH - node.height) / 2; break;
+        case 'bottom': y +=  refH - node.height;      break;
+        case 'top': /* y = refY — already set */       break;
+      }
+    }
+
+    node.position.set(x + dx, y + dy);
   }
 
   private applyTextureModifiers(node: Container, layout: GameObjectLayout) {
-    const scale = layout.textureModifiers?.scale;
-    if (scale == null) return;
+    const scaleDef = layout.textureModifiers?.scale;
+    if (scaleDef == null) return;
+
+    // Resolve flat number or per-device record.
+    let scale: number;
+    if (typeof scaleDef === 'number') {
+      scale = scaleDef;
+    } else {
+      const device = getDeviceType();
+      // Fall back through the chain if the exact device key is absent.
+      scale = scaleDef[device] ?? scaleDef.desktop ?? scaleDef.tablet ?? scaleDef.mobile ?? 1;
+    }
 
     const sprite = node.getChildAt(0);
     if (sprite instanceof Sprite) {
